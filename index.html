@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Aakhri Yoddha</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1b2a33">
+<link rel="manifest" href="manifest.json">
+<meta name="claude:search" content="A 3D battle royale game against bots, played in the browser with touch or keyboard. Move, aim, shoot, collect health and ammo, and stay inside a shrinking zone to be the last one standing.">
+<style>
+:root{color-scheme:dark}
+html,body{margin:0;height:100%;overflow:hidden;background:#1b2a33;font-family:system-ui,sans-serif;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block}
+#hud{position:fixed;top:0;left:0;right:0;padding:calc(10px + env(safe-area-inset-top,0px)) 14px;display:flex;justify-content:space-between;font-weight:700;text-shadow:0 1px 3px #000;pointer-events:none}
+#stick,#fire{position:fixed;bottom:0;margin:0 20px calc(30px + env(safe-area-inset-bottom,0px));border-radius:50%;border:3px solid #fff8}
+#stick{left:0;width:120px;height:120px;background:#0004}
+#knob{position:absolute;left:37px;top:37px;width:46px;height:46px;border-radius:50%;background:#fffc}
+#fire{right:0;width:90px;height:90px;background:#e8552ecc;color:#fff;font:700 18px system-ui}
+#aim{position:fixed;left:50%;top:50%;width:14px;height:14px;margin:-8px;border:2px solid #fff;border-radius:50%;pointer-events:none}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#1b2a33e8;text-align:center;padding:20px}
+h1{font-size:2.4rem;margin:0;color:#ffc23c}
+#start{font:700 20px system-ui;padding:14px 40px;border:0;border-radius:8px;background:#ffc23c;color:#1b2a33}
+</style>
+</head>
+<body>
+<div id="hud"><span id="hp"></span><span id="ammo"></span><span id="left"></span></div>
+<div id="aim"></div>
+<div id="stick"><div id="knob"></div></div>
+<button id="fire">FIRE</button>
+<div id="menu"><h1>Aakhri Yoddha</h1><p id="msg">Left stick se chalo, screen ghuma ke nishana lagao.<br>Neele zone ke andar raho.</p><button id="start">Khelo</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x8fc9e8);scene.fog=new THREE.Fog(0x8fc9e8,40,140);
+const cam=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,300);
+const rd=new THREE.WebGLRenderer({antialias:true});rd.setSize(innerWidth,innerHeight);document.body.prepend(rd.domElement);
+onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();rd.setSize(innerWidth,innerHeight)};
+scene.add(new THREE.HemisphereLight(0xffffff,0x445533,1));
+const mat=c=>new THREE.MeshLambertMaterial({color:c});
+function box(w,h,d,c,x,y,z,p=scene){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));m.position.set(x,y,z);p.add(m);return m}
+box(200,1,200,0x6a9b4a,0,-.5,0);
+const R=()=>Math.random()*150-75;
+const walls=[];
+for(let i=0;i<45;i++){const w=2+Math.random()*5,d=2+Math.random()*5,x=R(),z=R();if(Math.hypot(x,z)<8)continue;box(w,3,d,i%2?0xc9a06a:0x8a8f96,x,1.5,z);walls.push({x,z,w:w/2+.6,d:d/2+.6})}
+const hit=(x,z)=>Math.abs(x)>90||Math.abs(z)>90||walls.some(o=>Math.abs(x-o.x)<o.w&&Math.abs(z-o.z)<o.d);
+function move(o,dx,dz){const p=o.position;if(!hit(p.x+dx,p.z))p.x+=dx;if(!hit(p.x,p.z+dz))p.z+=dz}
+function soldier(c){const g=new THREE.Group();box(.9,1.1,.6,c,0,1.05,0,g);box(.55,.55,.55,0xf1c27d,0,1.9,0,g);box(.3,.5,.4,0x333333,-.25,.25,0,g);box(.3,.5,.4,0x333333,.25,.25,0,g);box(.15,.2,1,0x222222,.5,1.2,-.5,g);scene.add(g);return g}
+const me=soldier(0x2e6fe8);
+const zone=new THREE.Mesh(new THREE.CylinderGeometry(1,1,20,48,1,true),new THREE.MeshBasicMaterial({color:0x3aa0ff,transparent:true,opacity:.25,side:THREE.DoubleSide}));scene.add(zone);
+let bots=[],loot=[],tracers=[],hp,ammo,zr,yaw=0,pitch=0,cool=0,on=false,firing=false,jx=0,jy=0;
+const keys={};
+function reset(){
+  bots.forEach(b=>scene.remove(b.g));loot.forEach(l=>scene.remove(l.m));
+  bots=[];loot=[];hp=100;ammo=40;zr=100;yaw=0;me.position.set(0,0,0);
+  while(bots.length<14){const x=R(),z=R();if(hit(x,z)||Math.hypot(x,z)<25)continue;const g=soldier(0xc0392b);g.position.set(x,0,z);bots.push({g,hp:60,cool:1+Math.random(),a:Math.random()*6})}
+  for(let i=0;i<24;){const x=R(),z=R();if(hit(x,z))continue;const med=i%2;const m=box(.8,.8,.8,med?0xffffff:0xffc23c,x,.6,z);loot.push({m,med});i++}
+}
+function clear(a,b){for(let i=1;i<20;i++){const t=i/20;if(hit(a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t))return false}return true}
+function tracer(a,b){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints([a.clone().setY(1.3),b.clone().setY(1.3)]),new THREE.LineBasicMaterial({color:0xffee88}));scene.add(l);tracers.push({l,t:.07})}
+function shoot(){
+  if(ammo<1)return;ammo--;cool=.22;
+  const f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+  let best=null,bd=60;
+  for(const b of bots){const v=b.g.position.clone().sub(me.position),d=v.length();if(d<bd&&v.normalize().dot(f)>Math.cos(.07+.8/d)&&clear(me.position,b.g.position)){best=b;bd=d}}
+  tracer(me.position,best?best.g.position:me.position.clone().addScaledVector(f,30));
+  if(best){best.hp-=20;if(best.hp<=0){scene.remove(best.g);bots.splice(bots.indexOf(best),1)}}
+}
+function end(t){on=false;firing=false;jx=jy=0;$('msg').textContent=t;$('start').textContent='Dobara khelo';$('menu').style.display='flex'}
+function step(dt){
+  let x=jx+(keys.d?1:0)-(keys.a?1:0),y=jy+(keys.s?1:0)-(keys.w?1:0);
+  const n=Math.max(1,Math.hypot(x,y));x/=n;y/=n;
+  const s=Math.sin(yaw),c=Math.cos(yaw);
+  move(me,(x*c+y*s)*9*dt,(-x*s+y*c)*9*dt);me.rotation.y=yaw;
+  cool-=dt;if(firing&&cool<=0)shoot();
+  zr=Math.max(8,zr-dt*.8);zone.scale.set(zr,1,zr);
+  if(Math.hypot(me.position.x,me.position.z)>zr)hp-=6*dt;
+  for(const b of bots){
+    const p=b.g.position,dx=me.position.x-p.x,dz=me.position.z-p.z,d=Math.hypot(dx,dz);
+    const see=d<30&&clear(p,me.position);
+    if(Math.hypot(p.x,p.z)>zr-3)b.a=Math.atan2(-p.x,-p.z);
+    else if(see)b.a=Math.atan2(dx,dz);
+    else if(Math.random()<dt*.5)b.a=Math.random()*6.3;
+    if(!see||d>10)move(b.g,Math.sin(b.a)*3.5*dt,Math.cos(b.a)*3.5*dt);
+    b.g.rotation.y=(see?Math.atan2(dx,dz):b.a)+Math.PI;
+    b.cool-=dt;
+    if(see&&b.cool<=0){b.cool=1+Math.random();tracer(p,me.position);if(Math.random()<.45)hp-=7}
+  }
+  for(let i=loot.length-1;i>=0;i--){const l=loot[i];l.m.rotation.y+=dt*2;if(l.m.position.distanceTo(me.position)<1.6){if(l.med)hp=Math.min(100,hp+35);else ammo+=20;scene.remove(l.m);loot.splice(i,1)}}
+  if(hp<=0){hp=0;end('Aap out ho gaye. Rank #'+(bots.length+1))}
+  else if(!bots.length)end('Winner! Aap aakhri yoddha ho.');
+}
+let last=0;
+function loop(t){
+  const dt=Math.min(.05,(t-last)/1000);last=t;
+  if(on)step(dt);
+  for(let i=tracers.length-1;i>=0;i--){const r=tracers[i];r.t-=dt;if(r.t<0){scene.remove(r.l);r.l.geometry.dispose();tracers.splice(i,1)}}
+  const s=Math.sin(yaw),c=Math.cos(yaw),p=me.position;
+  cam.position.set(p.x+s*6+c*1.2,4-pitch*4,p.z+c*6-s*1.2);
+  cam.rotation.set(pitch-.2,yaw,0,'YXZ');
+  $('hp').textContent='Health '+Math.ceil(hp);$('ammo').textContent='Goli '+ammo;$('left').textContent='Dushman '+bots.length;
+  rd.render(scene,cam);requestAnimationFrame(loop);
+}
+let look=null,stickId=null,lx=0,ly=0;
+function joy(e){const r=$('stick').getBoundingClientRect();let x=(e.clientX-r.left-60)/45,y=(e.clientY-r.top-60)/45;const n=Math.max(1,Math.hypot(x,y));jx=x/n;jy=y/n;$('knob').style.transform=`translate(${jx*40}px,${jy*40}px)`}
+$('stick').onpointerdown=e=>{stickId=e.pointerId;joy(e)};
+rd.domElement.onpointerdown=e=>{look=e.pointerId;lx=e.clientX;ly=e.clientY};
+$('fire').onpointerdown=()=>firing=true;
+addEventListener('pointermove',e=>{if(e.pointerId===stickId)joy(e);if(e.pointerId===look){yaw-=(e.clientX-lx)*.006;pitch=Math.max(-.3,Math.min(.15,pitch-(e.clientY-ly)*.003));lx=e.clientX;ly=e.clientY}});
+function up(e){if(e.pointerId===stickId){stickId=null;jx=jy=0;$('knob').style.transform=''}if(e.pointerId===look)look=null;if(e.target===$('fire'))firing=false}
+addEventListener('pointerup',up);addEventListener('pointercancel',up);
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=1;if(e.key===' ')firing=true});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=0;if(e.key===' ')firing=false});
+$('start').onclick=()=>{reset();on=true;$('menu').style.display='none';$('start').blur()};
+reset();requestAnimationFrame(loop);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
